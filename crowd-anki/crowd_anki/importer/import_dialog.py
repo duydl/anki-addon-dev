@@ -67,9 +67,10 @@ class ImportConfig(PersonalFieldsHolder):
 
 
 class ImportDialog(QDialog):
-    def __init__(self, deck_json, config, parent=None):
+    def __init__(self, deck_json, config, parent=None, html_required=False):
         super().__init__(None)
         self.parent = parent
+        self.html_required = html_required
         self.form = ConfigUI()
         self.form.setupUi(self)
         self.userConfig = ConfigSettings.get_instance()
@@ -158,9 +159,9 @@ class ImportDialog(QDialog):
                 self.form.cb_notes_html,
                 "Notes (HTML)",
                 len(html_notes) if isinstance(html_notes, list) else 0,
-                checked=False,
+                checked=self.html_required,
             )
-            self.form.cb_notes_html.setEnabled(has_html_notes)
+            self.form.cb_notes_html.setEnabled(has_html_notes and not self.html_required)
         set_checked_and_text(self.form.cb_media, "Media Files", len(self.deck_json['media_files']))
 
         # TODO: Deck Parts to Use, check which are actually in the deck_json

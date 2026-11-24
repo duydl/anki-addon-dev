@@ -27,6 +27,7 @@ class AnkiJsonImporter:
     def __init__(self, collection, deck_file_name: str = DECK_FILE_NAME):
         self.collection = collection
         self.deck_file_name = deck_file_name
+        self.atsukai_descriptor = None
 
     def load_deck(self, directory_path) -> bool:
         """
@@ -37,7 +38,9 @@ class AnkiJsonImporter:
         """
         deck_json = self.read_deck(directory_path, self.get_deck_path(directory_path))
 
-        import_config = self.read_import_config(directory_path, deck_json)
+        import_config = self.read_import_config(
+            directory_path, deck_json, html_required=self.atsukai_descriptor is not None
+        )
         if import_config is None:
             return False
 
@@ -94,7 +97,28 @@ class AnkiJsonImporter:
         with file_path.open(encoding='utf8') as deck_file:
             deck_json = json.load(deck_file)
 
-        return self._maybe_expand_hierarchical(directory_path, deck_json)
+        expanded = self._maybe_expand_hierarchical(directory_path, deck_json)
+        descriptor_path = directory_path.joinpath("atsukai-learning.json")
+        if descriptor_path.exists():
+            descriptor = json.loads(descriptor_path.read_text(encoding="utf8"))
+            if not isinstance(descriptor, dict) or (
+                descriptor.get("schema_version") != 1
+                or descriptor.get("notes_authority") != "html"
+                or descriptor.get("field_encoding") != "escaped-html"
+            ):
+                raise ValueError("Unsupported Atsukai Learning export descriptor")
+            self._check_authoritative_html(expanded)
+            self.atsukai_descriptor = descriptor
+        return expanded
+
+    @staticmethod
+    def _check_authoritative_html(deck_json):
+        if "notes_html" not in deck_json or "notes" not in deck_json:
+            raise ValueError("Atsukai Learning export requires both note files")
+        if deck_json["notes_html"] != deck_json["notes"]:
+            raise ValueError("Atsukai Learning HTML and JSON notes disagree")
+        for child in deck_json.get("children", []):
+            AnkiJsonImporter._check_authoritative_html(child)
 
     def _maybe_expand_hierarchical(self, directory_path: Path, deck_json):
         if not isinstance(deck_json, dict):
@@ -182,7 +206,7 @@ class AnkiJsonImporter:
             AnkiJsonImporter._apply_html_notes(child)
 
     @staticmethod
-    def read_import_config(directory_path, deck_json):
+    def read_import_config(directory_path, deck_json, html_required=False):
         file_path = directory_path.joinpath(IMPORT_CONFIG_NAME)
 
         if not file_path.exists():
@@ -191,7 +215,7 @@ class AnkiJsonImporter:
             with file_path.open(encoding='utf8') as meta_file:
                 import_dict = yaml.full_load(meta_file)
 
-        import_dialog = ImportDialog(deck_json, import_dict)
+        import_dialog = ImportDialog(deck_json, import_dict, html_required=html_required)
         if import_dialog.exec() == QDialog.DialogCode.Rejected:
             return None
 

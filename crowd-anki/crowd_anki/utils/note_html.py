@@ -74,17 +74,22 @@ def notes_to_html(
 def notes_from_html(html_text: str) -> List[Dict[str, Any]]:
     """Parse notes stored in :func:`notes_to_html` format."""
 
-    if not html_text.strip():
-        return []
+    if not html_text.strip() or len(html_text) > 16_000_000:
+        raise ValueError("Empty or oversized CrowdAnki notes HTML")
+    if "<!DOCTYPE" in html_text.upper() or "<!ENTITY" in html_text.upper():
+        raise ValueError("DTD/entity declarations are not supported")
 
     try:
         root = ET.fromstring(html_text)
-    except ET.ParseError:
-        return []
+    except ET.ParseError as error:
+        raise ValueError(f"Malformed CrowdAnki notes HTML: {error}") from error
 
     cards_container = root.find(".//div[@class='cards']")
     if cards_container is None:
         # Fallback for old format
+        legacy = root.find(".//cards")
+        if legacy is None:
+            raise ValueError("CrowdAnki cards container missing")
         return _notes_from_html_legacy(root)
 
     parsed_notes: List[Dict[str, Any]] = []
@@ -114,6 +119,8 @@ def notes_from_html(html_text: str) -> List[Dict[str, Any]]:
             key = extra_element.get("key")
             if not key:
                 continue
+            if key in note or key in {"guid", "note_model_uuid", "fields", "tags"}:
+                raise ValueError(f"Reserved or duplicate CrowdAnki extra: {key}")
             data = extra_element.text or ""
             try:
                 value = json.loads(data)
@@ -161,6 +168,8 @@ def _notes_from_html_legacy(root: ET.Element) -> List[Dict[str, Any]]:
             key = extra_element.get("key")
             if not key:
                 continue
+            if key in note or key in {"guid", "note_model_uuid", "fields", "tags"}:
+                raise ValueError(f"Reserved or duplicate CrowdAnki extra: {key}")
             data = extra_element.text or ""
             try:
                 value = json.loads(data)

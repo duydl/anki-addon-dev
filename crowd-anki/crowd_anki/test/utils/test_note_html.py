@@ -68,8 +68,19 @@ class NoteHtmlTest(unittest.TestCase):
         
         fields = card.findall("div[@class='field']")
         self.assertEqual(len(fields), 2)
-        self.assertEqual(fields[0].get("name"), "Front")
+        self.assertEqual(fields[0].text, "Field1")
         
         tags = card.find("div[@class='tags']")
         self.assertIsNotNone(tags)
         self.assertEqual(tags.text, "tag1 tag2")
+
+    def test_malformed_and_reserved_extras_are_visible_errors(self):
+        for html in ["", "<html><div class='cards'>", "<html/>",
+                     "<!DOCTYPE html><html><div class='cards'/></html>"]:
+            with self.assertRaises(ValueError):
+                note_html.notes_from_html(html)
+        with self.assertRaisesRegex(ValueError, "Reserved"):
+            note_html.notes_from_html(
+                '<html><div class="cards"><div class="card" guid="a">'
+                '<div class="extra" key="guid">"b"</div></div></div></html>'
+            )
