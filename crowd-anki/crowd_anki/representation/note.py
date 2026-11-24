@@ -7,6 +7,7 @@ from ..anki.overrides.change_model_dialog import ChangeModelDialog
 from ..config.config_settings import ConfigSettings
 from ..utils.constants import UUID_FIELD_NAME
 from ..utils.uuid import UuidFetcher
+from ..utils import note_extras
 
 
 class Note(JsonSerializableAnkiObject):
@@ -17,13 +18,20 @@ class Note(JsonSerializableAnkiObject):
                          "mid",  # -> uuid
                          "scm",  # todo: clarify
                          "config",
+                         "portable_extras",
                          "newlyAdded"
                          }
 
     def __init__(self, anki_note=None, config: ConfigSettings = None):
         super(Note, self).__init__(anki_note)
         self.note_model_uuid = None
+        self.portable_extras = {}
         self.config = config or ConfigSettings.get_instance()
+
+    def serialization_dict(self):
+        output = super().serialization_dict()
+        output.update(self.portable_extras)
+        return output
 
     @staticmethod
     def get_notes_from_collection(collection, deck_id, note_models):
@@ -39,14 +47,18 @@ class Note(JsonSerializableAnkiObject):
         note_models.setdefault(note_model.get_uuid(), note_model)
 
         note.note_model_uuid = note_model.get_uuid()
+        note.portable_extras = note_extras.load(collection, anki_note.guid)
 
         return note
 
     @classmethod
     def from_json(cls, json_dict):
         note = Note()
-        note.anki_object_dict = json_dict
+        note.anki_object_dict = {
+            key: json_dict[key] for key in ("guid", "fields", "tags") if key in json_dict
+        }
         note.note_model_uuid = json_dict["note_model_uuid"]
+        note.portable_extras = note_extras.from_portable(json_dict)
         return note
 
     def get_uuid(self):
@@ -130,6 +142,7 @@ class Note(JsonSerializableAnkiObject):
             collection.update_note(self.anki_object, skip_undo_entry=True)
             if not import_config.ignore_deck_movement:
                 self.move_cards_to_deck(collection, deck.anki_dict["id"])
+        note_extras.store(collection, self.get_uuid(), self.portable_extras)
 
     def handle_import_config_changes(self, import_config, note_model):
         # Personal Fields
